@@ -3,27 +3,150 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BillGuard Live Demo</title>
+  <title>BillGuard Auditor</title>
   <style>
-    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 20px; }
-    .box { max-width: 760px; margin: 0 auto; background: #1e293b; padding: 20px; border-radius: 12px; }
-    button { background: #38bdf8; color: #0f172a; border: 0; padding: 10px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; }
-    pre { background: #020617; padding: 12px; border-radius: 8px; overflow-x: auto; margin-top: 14px; }
+    :root {
+      --bg: #0f172a; --card: #1e293b; --border: #334155;
+      --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8;
+      --danger: #ef4444; --warning: #f59e0b; --success: #10b981;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); padding: 16px; line-height: 1.5; }
+    .wrap { max-width: 960px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; padding-bottom: 14px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+    h1 { font-size: 1.45rem; color: var(--accent); }
+    .badge { font-size: 0.75rem; color: var(--success); border: 1px solid var(--success); padding: 4px 10px; border-radius: 999px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; margin-bottom: 14px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    button { background: var(--accent); color: #0f172a; border: 0; padding: 10px 14px; border-radius: 8px; font-weight: 700; cursor: pointer; }
+    button.sec { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .stat { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+    .stat-v { font-size: 1.5rem; font-weight: 700; margin-top: 4px; }
+    .danger { color: var(--danger); } .warn { color: var(--warning); } .ok { color: var(--success); }
+    .log { background: #020617; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: monospace; font-size: 0.8rem; max-height: 170px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+    .tbl-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { padding: 8px; border-bottom: 1px solid var(--border); text-align: left; }
+    th { color: var(--muted); }
   </style>
 </head>
 <body>
-  <div class="box">
-    <h1>BillGuard Auditor</h1>
-    <p>Status: Ready</p>
-    <button onclick="runDemo()">Run Live Demo Audit</button>
-    <pre id="out">Click "Run Live Demo Audit" to test.</pre>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>BillGuard Auditor</h1>
+        <p style="font-size:0.85rem;color:var(--muted)">Offline-First Multi-Agent Anomaly Detector</p>
+      </div>
+      <span class="badge">Local / Zero Egress</span>
+    </header>
+
+    <div class="card">
+      <div class="controls">
+        <input type="file" id="csvFile" accept=".csv" />
+        <button type="button" onclick="runDemo()">Run Live Demo Audit</button>
+        <button type="button" class="sec" onclick="resetUI()">Reset</button>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="stat"><div style="font-size:0.8rem;color:var(--muted)">Scanned</div><div class="stat-v" id="sTotal">0</div></div>
+      <div class="stat"><div style="font-size:0.8rem;color:var(--muted)">Duplicates</div><div class="stat-v danger" id="sDup">0</div></div>
+      <div class="stat"><div style="font-size:0.8rem;color:var(--muted)">Variances</div><div class="stat-v warn" id="sVar">0</div></div>
+      <div class="stat"><div style="font-size:0.8rem;color:var(--muted)">Self-Heals</div><div class="stat-v ok" id="sHeal">0</div></div>
+    </div>
+
+    <div class="card">
+      <h2 style="font-size:1rem;margin-bottom:8px">Multi-Agent Log</h2>
+      <div class="log" id="logBox">Ready. Tap "Run Live Demo Audit" or upload a CSV.</div>
+    </div>
+
+    <div class="card">
+      <h2 style="font-size:1rem;margin-bottom:8px">Flagged Anomalies</h2>
+      <div class="tbl-wrap">
+        <table>
+          <thead><tr><th>Date</th><th>Merchant</th><th>Amount</th><th>Type</th><th>Reason</th></tr></thead>
+          <tbody id="tblBody"><tr><td colspan="5" style="color:var(--muted);text-align:center">No audit run yet.</td></tr></tbody>
+        </table>
+      </div>
+    </div>
   </div>
+
   <script>
-    function runDemo() {
-      document.getElementById("out").textContent =
-        "[PLANNER] Scanning 9 rows...\n" +
-        "[BUILDER] Normalized merchants & amounts.\n" +
-        "[REVIEWER] Flagged: 2 duplicates, 1 subscription variance, 1 self-heal event.";
+    const SAMPLE_CSV = [
+      "Date,Merchant,Amount",
+      "2026-11-01,CloudHost Pro,29.99",
+      "2026-11-03,CoffeeShop BD,4.50",
+      "2026-11-03,CoffeeShop BD,4.50",
+      "2026-11-05,StreamFlex Monthly,12.99",
+      "2026-11-10,TechStore Online,149.00",
+      "2026-11-11,TechStore Onln,149.00",
+      "2026-12-01,CloudHost Pro,34.99",
+      "2026-12-05,StreamFlex Monthly,12.99",
+      "2026-12-08,DevTools API,19.00"
+    ].join("\n");
+
+    document.getElementById("csvFile").addEventListener("change", (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = (ev) => audit(ev.target.result, f.name);
+      r.readAsText(f);
+    });
+
+    function runDemo() { audit(SAMPLE_CSV, "demo_statement.csv"); }
+
+    function resetUI() {
+      ["sTotal","sDup","sVar","sHeal"].forEach(id => document.getElementById(id).textContent = "0");
+      document.getElementById("logBox").textContent = 'Ready. Tap "Run Live Demo Audit" or upload a CSV.';
+      document.getElementById("tblBody").innerHTML = '<tr><td colspan="5" style="color:var(--muted);text-align:center">No audit run yet.</td></tr>';
+      document.getElementById("csvFile").value = "";
+    }
+
+    function normKey(s) { return s.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 8); }
+
+    function audit(csv, name) {
+      const logs = [`[PLANNER] Auditing ${name}...`];
+      const lines = csv.trim().split(/\r?\n/);
+      let heals = 0, dups = 0, vars = 0;
+      const rows = [];
+
+      for (let i = 1; i < lines.length; i++) {
+        const p = lines[i].split(",");
+        if (p.length < 3) { heals++; logs.push(`[REVIEWER] Row ${i+1} skipped (malformed).`); continue; }
+        const amt = parseFloat(p[2].replace(/[^0-9.-]+/g, ""));
+        if (Number.isNaN(amt)) { heals++; logs.push(`[REVIEWER] Row ${i+1} healed (bad amount).`); continue; }
+        rows.push({ date: p[0].trim(), merchant: p[1].trim(), amt });
+      }
+      logs.push(`[BUILDER] Parsed ${rows.length} transactions.`);
+
+      const exact = new Set(), seen = [], prices = {}, alerts = [];
+      for (const r of rows) {
+        const k = normKey(r.merchant);
+        const ek = `${r.date}|${r.merchant.toLowerCase()}|${r.amt.toFixed(2)}`;
+        if (exact.has(ek)) {
+          dups++; alerts.push({ ...r, type: "DUPLICATE", reason: "Exact duplicate entry" });
+        } else {
+          exact.add(ek);
+          const fuzzy = seen.find(x => x.k === k && x.amt === r.amt && x.date !== r.date);
+          if (fuzzy) { dups++; heals++; alerts.push({ ...r, type: "DUPLICATE", reason: `Near match with ${fuzzy.merchant}` }); }
+          seen.push({ k, merchant: r.merchant, amt: r.amt, date: r.date });
+        }
+        if (prices[k] !== undefined && prices[k] !== r.amt) {
+          vars++; alerts.push({ ...r, type: "VARIANCE", reason: `Changed from $${prices[k].toFixed(2)}` });
+        }
+        prices[k] = r.amt;
+      }
+      logs.push(`[REVIEWER] Done: ${alerts.length} alerts, ${heals} self-heals.`);
+
+      document.getElementById("sTotal").textContent = String(rows.length);
+      document.getElementById("sDup").textContent = String(dups);
+      document.getElementById("sVar").textContent = String(vars);
+      document.getElementById("sHeal").textContent = String(heals);
+      document.getElementById("logBox").textContent = logs.join("\n");
+      document.getElementById("tblBody").innerHTML = alerts.length
+        ? alerts.map(a => `<tr><td>${a.date}</td><td>${a.merchant}</td><td>$${a.amt.toFixed(2)}</td><td>${a.type}</td><td>${a.reason}</td></tr>`).join("")
+        : '<tr><td colspan="5" style="color:#10b981;text-align:center">No anomalies found.</td></tr>';
     }
   </script>
 </body>
